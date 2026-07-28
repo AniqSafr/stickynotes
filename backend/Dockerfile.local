@@ -1,0 +1,18 @@
+FROM php:8.3-fpm
+
+RUN apt-get update && apt-get install -y \
+    git curl zip unzip libzip-dev nodejs npm \
+    && docker-php-ext-install pdo zip
+
+# SQLite extension (built into PHP, just needs enabling)
+RUN docker-php-ext-install pdo
+
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www
+
+# Don't copy files — we mount the folder as a volume instead
+# This means code changes reflect immediately without rebuilding
+
+EXPOSE 9000
+CMD ["php-fpm"]
