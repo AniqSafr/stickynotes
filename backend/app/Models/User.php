@@ -2,31 +2,40 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Database\Factories\UserFactory;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
     /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
+     * The attributes that are mass assignable.
+     * Only these columns can be filled via create() or update()
+     * This protects against mass assignment attacks.
      */
-    protected function casts(): array
+    protected $fillable = [
+        'name',
+        'email',
+        'avatar',
+        'provider',
+        'provider_id',
+    ];
+
+    /**
+     * Relationships
+     */
+
+    // A user has many notes
+    public function notes()
     {
-        return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
-        ];
+        return $this->hasMany(Note::class);
+    }
+
+    // A user has many labels
+    public function labels()
+    {
+        return $this->hasMany(Label::class);
     }
 }

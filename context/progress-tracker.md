@@ -13,14 +13,14 @@
 - ⬜ D — Docker setup (spin up containers, verify connectivity)
 
 ## Backend (B)
-- ⬜ Migrations (users, notes, labels, note_labels, sessions)
-- ⬜ Models + relationships (User, Note, Label)
-- ⬜ OAuth — Socialite (Google + GitHub login/callback)
-- ⬜ Auth middleware (redirect guests)
-- ⬜ NoteController (index, store, update, destroy, archive, restore)
-- ⬜ LabelController (index, store, destroy)
-- ⬜ Search (query scope on Note model)
-- ⬜ Form Requests (StoreNoteRequest, UpdateNoteRequest, StoreLabelRequest)
+- ✅ Migrations (users, notes, labels, note_labels, sessions)
+- ✅ Models + relationships (User, Note, Label)
+- ✅ OAuth — Socialite (Google + GitHub login/callback)
+- ✅ Auth middleware (redirect guests)
+- ✅ NoteController (index, store, update, destroy, archive, restore)
+- ✅ LabelController (index, store, destroy)
+- ✅ Search (query scope on Note model)
+- ✅ Form Requests (StoreNoteRequest, UpdateNoteRequest, StoreLabelRequest)
 
 ## Frontend (C)
 - ⬜ Tailwind CSS setup via Vite

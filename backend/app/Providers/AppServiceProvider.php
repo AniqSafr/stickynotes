@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use Illuminate\Support\Facades\View;
+use App\View\Composers\SidebarComposer;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +21,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Attach SidebarComposer data to sidebar and bottom-nav components
+        // every time they are rendered
+        View::composer(
+            ['components.sidebar', 'components.bottom-nav'],
+            SidebarComposer::class
+        );
     }
 }
