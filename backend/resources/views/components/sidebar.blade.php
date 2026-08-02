@@ -1,6 +1,11 @@
 @php
     $currentRoute = request()->route()->getName();
-    $activeLabelId = request('label');
+    $activeLabelId = request()->query('label');
+
+    // "All Notes" is only active on an UNFILTERED /notes. The pinned + label views
+    // share the notes.index route, so both filters have to be excluded or their
+    // nav item lights up at the same time as this one.
+    $isAllNotes = $currentRoute === 'notes.index' && !$activeLabelId && !request('pinned');
 @endphp
 
 <div {{ $attributes->merge(['class' => 'w-64 bg-white border-r border-gray-200 flex flex-col shrink-0']) }}>
@@ -21,7 +26,7 @@
     <nav class="px-3 space-y-1">
 
         <a href="{{ route('notes.index') }}" class="flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition
-                  {{ $currentRoute === 'notes.index' && !$activeLabelId
+                  {{ $isAllNotes
     ? 'bg-accent-500 text-white'
     : 'text-gray-700 hover:bg-gray-100' }}">
             <span class="flex items-center gap-2">
@@ -30,8 +35,7 @@
                 </svg>
                 All Notes
             </span>
-            <span
-                class="text-xs {{ $currentRoute === 'notes.index' && !$activeLabelId ? 'text-white/80' : 'text-gray-400' }}">
+            <span class="text-xs {{ $isAllNotes ? 'text-white/80' : 'text-gray-400' }}">
                 {{ $allNotesCount ?? 0 }}
             </span>
         </a>

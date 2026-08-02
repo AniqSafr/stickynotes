@@ -2,8 +2,8 @@
 
 <form method="GET" action="{{ route('notes.index') }}" class="flex-1 max-w-xl">
     {{-- Preserve label/pinned filters when searching --}}
-    @if (request('label'))
-        <input type="hidden" name="label" value="{{ request('label') }}">
+    @if (request()->query('label'))
+        <input type="hidden" name="label" value="{{ request()->query('label') }}">
     @endif
     @if (request('pinned'))
         <input type="hidden" name="pinned" value="{{ request('pinned') }}">

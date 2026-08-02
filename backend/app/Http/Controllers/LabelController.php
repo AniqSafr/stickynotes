@@ -45,16 +45,15 @@ class LabelController extends Controller
      */
     public function destroy(Label $label): RedirectResponse
     {
-        $this->authorizeLabel($label);
+        $this->authorize('delete', $label);
 
         // If currently viewing this label's filtered notes, redirect to
         // "All Notes" instead of back to a filter for a label that no longer exists
-        $wasViewingThisLabel = request('label') == $label->id
-            || url()->previous() === route('notes.index', ['label' => $label->id]);
+        $wasFilteringByThisLabel = $this->previousUrlFiltersByLabel($label);
 
         $label->delete();
 
-        if ($wasViewingThisLabel) {
+        if ($wasFilteringByThisLabel) {
             return redirect()->route('notes.index')
                 ->with('success', 'Label deleted.');
         }
@@ -63,13 +62,16 @@ class LabelController extends Controller
     }
 
     /**
-     * Private helper — ensure label belongs to logged-in user.
-     * Prevents one user from deleting another user's labels.
+     * Private helper — was the page the user came from filtered by this label?
+     *
+     * Reads the `label` query parameter out of the previous URL instead of
+     * string-matching the whole URL, so it still holds when a search keyword,
+     * pinned or color filter is also present.
      */
-    private function authorizeLabel(Label $label): void
+    private function previousUrlFiltersByLabel(Label $label): bool
     {
-        if ($label->user_id !== Auth::id()) {
-            abort(403, 'Unauthorized.');
-        }
+        parse_str((string) parse_url(url()->previous(), PHP_URL_QUERY), $query);
+
+        return isset($query['label']) && (int) $query['label'] === $label->id;
     }
 }

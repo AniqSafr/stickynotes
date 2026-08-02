@@ -5,20 +5,42 @@ services:
     container_name: stickynotes_backend
     restart: unless-stopped
     volumes:
+      # Bind mount, not a copy: this REPLACES /var/www in the image, which is why
+      # the Dockerfile deliberately builds nothing into it. vendor/ is installed
+      # here after `up`; public/build ships prebuilt in the repo.
       - ./backend:/var/www
     networks:
       - proxy_network
+    logging:
+      # Docker's json-file driver is unbounded by default — one error loop can
+      # fill the 20GB VPS disk. Caps this service at 30MB total.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   backend_nginx:
     image: nginx:alpine
     container_name: stickynotes_nginx
     restart: unless-stopped
+    depends_on:
+      - backend
     volumes:
+      # Needs the same tree: nginx serves /var/www/public directly and passes
+      # only .php requests through to php-fpm.
       - ./backend:/var/www
       - ./nginx.conf:/etc/nginx/conf.d/default.conf
     networks:
       - proxy_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
+# No `ports:` on either service by design — Nginx Proxy Manager reaches them over
+# this network by container name. It is also what makes trustProxies(at: '*') in
+# bootstrap/app.php safe: nothing outside the network can send X-Forwarded-* here.
 networks:
   proxy_network:
     external: true

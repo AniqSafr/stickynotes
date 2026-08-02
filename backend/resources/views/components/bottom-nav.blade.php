@@ -6,7 +6,7 @@
 
     <a href="{{ route('notes.index') }}"
        class="flex flex-col items-center gap-0.5 px-2 py-1
-              {{ $currentRoute === 'notes.index' && !request('pinned') && !request('label') ? 'text-accent-500' : 'text-gray-400' }}">
+              {{ $currentRoute === 'notes.index' && !request('pinned') && !request()->query('label') ? 'text-accent-500' : 'text-gray-400' }}">
         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7" />
         </svg>

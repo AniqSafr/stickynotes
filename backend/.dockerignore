@@ -1,0 +1,8 @@
+# The image copies only docker/ — the application itself arrives at runtime via
+# the ./backend bind mount in docker-compose.yml. Everything else would be
+# uploaded to the docker daemon as build context and then thrown away, which on
+# the 1GB VPS is slow and pointless (vendor/ alone is tens of thousands of files).
+*
+
+# Re-include just what the Dockerfile actually COPYs.
+!docker/

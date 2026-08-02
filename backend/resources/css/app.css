@@ -1,9 +1,13 @@
+/* Import Google Fonts — Inter for body, Caveat for logo.
+   MUST stay on line 1: CSS requires @import to precede every other statement, so
+   when this sat below the @tailwind directives PostCSS warned and silently
+   dropped it — the built bundle contained no @import at all and both fonts fell
+   back to system defaults, including the Caveat logo. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Caveat:wght@600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-/* Import Google Fonts — Inter for body, Caveat for logo */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Caveat:wght@600;700&display=swap');
 
 @layer base {
   body {

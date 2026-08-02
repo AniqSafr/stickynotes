@@ -16,7 +16,9 @@
 /.zed
 /auth.json
 /node_modules
-/public/build
+# /public/build is deliberately NOT ignored — the 1GB production VPS cannot run a
+# Vite build, so compiled assets are built locally and shipped in the repo.
+# Run `npm run build` before committing any frontend change.
 /public/fonts-manifest.dev.json
 /public/hot
 /public/storage

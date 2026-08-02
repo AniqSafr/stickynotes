@@ -11,6 +11,7 @@ window.noteEditor = function () {
         title: '',
         selectedColor: 'yellow',
         selectedLabels: [],
+        isPinned: false,
         colors: {
             yellow: '#FFF9C4',
             green:  '#CCFF90',
@@ -39,6 +40,7 @@ window.noteEditor = function () {
                 this.title = data.title ?? '';
                 this.selectedColor = data.color ?? 'yellow';
                 this.selectedLabels = data.label_ids ?? [];
+                this.isPinned = data.is_pinned ?? false;
 
                 this.open = true;
                 // Wait for modal DOM to render before mounting Tiptap
@@ -58,6 +60,7 @@ window.noteEditor = function () {
             this.title = '';
             this.selectedColor = 'yellow';
             this.selectedLabels = [];
+            this.isPinned = false;
         },
 
         toggleLabel(labelId) {
@@ -69,6 +72,15 @@ window.noteEditor = function () {
         },
 
         /**
+         * Pin is staged locally, not written immediately — saveNote() persists it
+         * alongside the title/colour/labels. Writing it straight to /notes/{id}/pin
+         * would force a reload and throw away whatever the user had typed.
+         */
+        togglePin() {
+            this.isPinned = !this.isPinned;
+        },
+
+        /**
          * Save the note — creates a new one or updates existing,
          * depending on whether noteId is set.
          */
@@ -77,6 +89,7 @@ window.noteEditor = function () {
                 title: this.title,
                 content: getEditorJSON(),
                 color: this.selectedColor,
+                is_pinned: this.isPinned,
                 label_ids: this.selectedLabels,
             };
 
@@ -116,20 +129,9 @@ window.noteEditor = function () {
             window.location.reload();
         },
 
-        async deleteNote() {
-            if (!this.noteId) return;
-            if (!confirm('Permanently delete this note? This cannot be undone.')) return;
-
-            await fetch(`/notes/${this.noteId}`, {
-                method: 'DELETE',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                },
-            });
-
-            this.closeEditor();
-            window.location.reload();
-        },
+        // No deleteNote() here on purpose. The modal is only ever opened from
+        // x-note-card, which renders on the active-notes grid, so the note is never
+        // archived — and NoteController::destroy() rejects non-archived notes.
+        // Permanent delete lives on the Archive page (x-archived-note-card).
     };
 };

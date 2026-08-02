@@ -19,10 +19,23 @@ export function initTiptapEditor(initialContent = null) {
         extensions: [
             StarterKit.configure({
                 heading: false,   // we don't need headings — keep it simple like sticky notes
+
+                // Tailwind's Preflight strips list-style/margin/padding from ul+ol,
+                // so markers have to be put back explicitly. These classes mirror
+                // note-content-preview.blade.php so the editor and the saved note
+                // card render identically.
+                bulletList:  { HTMLAttributes: { class: 'list-disc pl-5 space-y-0.5' } },
+                orderedList: { HTMLAttributes: { class: 'list-decimal pl-5 space-y-0.5' } },
             }),
-            TaskList,
+            TaskList.configure({
+                HTMLAttributes: { class: 'list-none space-y-1' },
+            }),
             TaskItem.configure({
                 nested: false,
+                // TaskItem renders <li><label><input></label><div>content</div></li>.
+                // flex keeps the checkbox on the same line as its text; the child
+                // selectors are needed because HTMLAttributes only reaches the <li>.
+                HTMLAttributes: { class: 'flex items-start gap-2 [&>label]:shrink-0 [&>div]:flex-1' },
             }),
         ],
         content: initialContent ?? '',

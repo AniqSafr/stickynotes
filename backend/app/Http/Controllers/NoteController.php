@@ -25,15 +25,15 @@ class NoteController extends Controller
 
         // Search filter
         $keyword = request('search');
-        if (!empty(trim((string) $keyword))) {
+        if (! empty(trim((string) $keyword))) {
             $query->search($keyword);
         }
 
         // Label filter
         $activeLabel = null;
-        if ($labelId = request('label')) {
+        if ($labelId = request()->query('label')) {
             $activeLabel = $user->labels()->find($labelId);
-            $query->whereHas('labels', fn($q) => $q->where('labels.id', $labelId));
+            $query->whereHas('labels', fn ($q) => $q->where('labels.id', $labelId));
         }
 
         // Pinned-only filter (from sidebar "Pinned" nav link)
@@ -97,7 +97,7 @@ class NoteController extends Controller
      */
     public function update(UpdateNoteRequest $request, Note $note)
     {
-        $this->authorizeNote($note);
+        $this->authorize('update', $note);
 
         $note->update($request->validated());
 
@@ -120,10 +120,10 @@ class NoteController extends Controller
      */
     public function pin(Note $note): RedirectResponse
     {
-        $this->authorizeNote($note);
+        $this->authorize('update', $note);
 
         $note->update([
-            'is_pinned' => !$note->is_pinned,
+            'is_pinned' => ! $note->is_pinned,
         ]);
 
         return back()->with(
@@ -138,7 +138,7 @@ class NoteController extends Controller
      */
     public function archive(Note $note): RedirectResponse
     {
-        $this->authorizeNote($note);
+        $this->authorize('update', $note);
 
         $note->update([
             'is_archived' => true,
@@ -154,7 +154,7 @@ class NoteController extends Controller
      */
     public function restore(Note $note): RedirectResponse
     {
-        $this->authorizeNote($note);
+        $this->authorize('update', $note);
 
         $note->update(['is_archived' => false]);
 
@@ -169,10 +169,10 @@ class NoteController extends Controller
      */
     public function destroy(Note $note): RedirectResponse
     {
-        $this->authorizeNote($note);
+        $this->authorize('delete', $note);
 
         // Extra safety — only allow deleting archived notes
-        if (!$note->is_archived) {
+        if (! $note->is_archived) {
             return back()->with('error', 'Only archived notes can be permanently deleted.');
         }
 
@@ -199,25 +199,13 @@ class NoteController extends Controller
     }
 
     /**
-     * Private helper — ensure note belongs to logged-in user.
-     * Prevents one user from editing another user's notes.
-     * Throws 403 Forbidden if note doesn't belong to user.
-     */
-    private function authorizeNote(Note $note): void
-    {
-        if ($note->user_id !== Auth::id()) {
-            abort(403, 'Unauthorized.');
-        }
-    }
-
-    /**
      * Return a single note as JSON — used by the editor modal
      * to populate its fields when editing an existing note.
      * Route: GET /notes/{note}/json
      */
     public function show(Note $note)
     {
-        $this->authorizeNote($note);
+        $this->authorize('view', $note);
 
         return response()->json([
             'id' => $note->id,

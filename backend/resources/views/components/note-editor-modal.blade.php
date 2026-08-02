@@ -7,15 +7,16 @@
 
     {{-- Modal — full width sheet on mobile, centered card on desktop --}}
     <div class="relative bg-note-yellow w-full md:max-w-lg rounded-t-2xl md:rounded-2xl shadow-xl overflow-hidden
-                max-h-[92vh] md:max-h-[85vh] flex flex-col" :style="{ backgroundColor: colors[selectedColor] }">
+                max-h-[92dvh] md:max-h-[85dvh] flex flex-col" :style="{ backgroundColor: colors[selectedColor] }">
 
         {{-- Top border accent matches original mockup --}}
-        <div class="h-1.5" :style="{ backgroundColor: colors[selectedColor] }"></div>
+        <div class="h-1.5 shrink-0" :style="{ backgroundColor: colors[selectedColor] }"></div>
 
-        <div class="bg-white/40 backdrop-blur-sm">
+        {{-- Flex column: only the Tiptap body scrolls, every other row stays pinned --}}
+        <div class="bg-white/40 backdrop-blur-sm flex-1 flex flex-col min-h-0 overflow-hidden">
 
             {{-- Color picker row + close --}}
-            <div class="flex items-center justify-between px-5 pt-4 pb-3">
+            <div class="flex items-center justify-between px-5 pt-4 pb-3 shrink-0">
                 <div class="flex items-center gap-2">
                     <template x-for="(hex, key) in colors" :key="key">
                         <button type="button" @click="selectedColor = key" class="w-6 h-6 rounded-full transition"
@@ -32,18 +33,24 @@
             </div>
 
             {{-- Title input --}}
-            <div class="px-5">
+            <div class="px-5 shrink-0">
                 <input type="text" x-model="title" placeholder="Title" class="w-full text-lg font-semibold bg-transparent border-none focus:outline-none
                            placeholder-gray-400 text-gray-900 py-1" />
             </div>
 
-            {{-- Tiptap editor mounts here --}}
-            <div class="px-5 py-3 flex-1 overflow-y-auto min-h-[100px]">
-                <div id="tiptap-editor" class="prose prose-sm max-w-none focus:outline-none"></div>
+            {{-- Tiptap editor mounts here — the only scrollable region of the modal.
+                 min-h-0 is required: flex items default to min-height:auto and would
+                 otherwise refuse to shrink below their content height, so the modal
+                 would grow and clip the footer instead of scrolling.
+                 The 100px floor lives on the ProseMirror element itself (editor.js),
+                 as do the list/checklist styles — Tiptap builds those nodes at
+                 runtime, so their classes are set via extension HTMLAttributes. --}}
+            <div class="px-5 py-3 flex-1 min-h-0 overflow-y-auto">
+                <div id="tiptap-editor" class="focus:outline-none"></div>
             </div>
 
             {{-- Toolbar --}}
-            <div class="flex items-center gap-1 px-5 py-2 border-t border-gray-200/60">
+            <div class="flex items-center gap-1 px-5 py-2 border-t border-gray-200/60 shrink-0">
                 <button type="button" onclick="window.tiptapEditor?.chain().focus().toggleBold().run()"
                     class="p-1.5 rounded hover:bg-gray-200/60 font-bold text-sm text-gray-700">B</button>
                 <button type="button" onclick="window.tiptapEditor?.chain().focus().toggleItalic().run()"
@@ -66,9 +73,10 @@
             </div>
 
             {{-- Labels --}}
-            <div class="px-5 py-3 border-t border-gray-200/60">
+            <div class="px-5 py-3 border-t border-gray-200/60 shrink-0">
                 <p class="text-xs text-gray-500 mb-2">Labels:</p>
-                <div class="flex flex-wrap gap-1.5">
+                {{-- Capped at ~3 rows of chips so a long label list can never push the footer out --}}
+                <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                     @foreach ($allLabels ?? [] as $label)
                         <button type="button" @click="toggleLabel({{ $label->id }})"
                             class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition"
@@ -91,24 +99,34 @@
             </div>
 
             {{-- Footer actions --}}
-            <div class="flex items-center justify-between px-5 py-3 border-t border-gray-200/60">
+            <div class="flex items-center justify-between px-5 py-3 border-t border-gray-200/60 shrink-0">
                 <div class="flex items-center gap-2">
-                    {{-- Archive/Delete — only shown when editing an existing note --}}
+                    {{-- Pin — staged like the colour/labels and committed by saveNote(),
+                         not written straight to /notes/{id}/pin, so unsaved edits survive.
+                         Deliberately NOT gated on noteId: a brand-new note can be created
+                         already pinned. Same icon as the x-note-card pin indicator. --}}
+                    <button type="button" @click="togglePin()"
+                        :aria-pressed="isPinned"
+                        :title="isPinned ? 'Unpin note' : 'Pin note'"
+                        class="p-2 rounded-lg border transition"
+                        :class="isPinned
+                                    ? 'bg-accent-500 border-accent-500 text-white hover:bg-accent-600'
+                                    : 'border-gray-200 text-gray-500 hover:bg-gray-100'">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M16 9V4h1a1 1 0 000-2H7a1 1 0 000 2h1v5a3 3 0 01-3 3v2h5.97v7l1 1 1-1v-7H19v-2a3 3 0 01-3-3z" />
+                        </svg>
+                    </button>
+
+                    {{-- Archive — only shown when editing an existing note.
+                         No permanent-delete button here: this modal only ever opens
+                         active notes, and NoteController::destroy() rejects those.
+                         Deleting for good lives on the Archive page. --}}
                     <template x-if="noteId">
-                        <button type="button" @click="archiveNote()"
+                        <button type="button" @click="archiveNote()" title="Archive note"
                             class="p-2 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round"
                                     d="M5 8h14M5 8a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v1a2 2 0 01-2 2M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8" />
-                            </svg>
-                        </button>
-                    </template>
-                    <template x-if="noteId">
-                        <button type="button" @click="deleteNote()"
-                            class="p-2 rounded-lg border border-gray-200 text-gray-500 hover:bg-red-50 hover:text-red-500">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                             </svg>
                         </button>
                     </template>

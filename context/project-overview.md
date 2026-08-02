@@ -15,12 +15,12 @@ via a browser — no platform lock-in.
 ## Tech Stack
 | Layer        | Tech                              |
 |-------------|-----------------------------------|
-| Backend      | Laravel 11 (PHP 8.3)             |
+| Backend      | Laravel 13 (PHP 8.3)             |
 | Frontend     | Laravel Blade + Vite              |
 | Rich Text    | Tiptap editor                     |
 | Database     | PostgreSQL 16 (shared container)  |
 | Auth         | Laravel Socialite (Google/GitHub) |
-| Session      | Database-backed sessions          |
+| Session      | File-based (persisted via bind mount) |
 | Web Server   | Nginx (Alpine)                    |
 | Container    | Docker + Docker Compose           |
 | Reverse Proxy| Nginx Proxy Manager (NPM)         |
@@ -31,3 +31,20 @@ via a browser — no platform lock-in.
 - OAuth only: no password management complexity
 - Fixed color palette: consistent UI, easier to manage in DB
 - Soft delete (archive): no accidental data loss
+- File-based sessions, not database: there is no sessions migration, and adding
+  one would put a DB round-trip on every request for no benefit here. Production
+  bind-mounts ./backend into the container, so storage/framework/sessions lives on
+  the host and survives `docker compose down` — the usual "file sessions vanish
+  with the container" objection does not apply to this setup.
+- Compiled Vite assets are committed (backend/public/build): the 1GB production
+  VPS cannot run a Rollup build, so assets are built on the dev machine instead.
+
+## Production Topology
+Internet → Nginx Proxy Manager (TLS termination, Let's Encrypt)
+        → stickynotes_nginx (serves public/, proxies .php)
+        → stickynotes_backend (php-fpm)
+        → shared_postgres
+
+Neither StickyNotes container publishes a port; NPM reaches them by container name
+on the external `proxy_network`. That isolation is what makes the wildcard
+`trustProxies(at: '*')` in bootstrap/app.php safe.
