@@ -9,8 +9,12 @@
 
 ## Setup
 - ✅ A — Laravel project setup (folder structure, Docker config, .env)
-- ✅ E — PostgreSQL setup (shared container, stickynotes DB + user)
-- ⬜ D — Docker setup (spin up containers, verify connectivity)
+- ✅ E — PostgreSQL setup (shared container, stickynotes DB + user).
+     Note the shared container's superuser is `admin`, not `postgres` — needed for
+     pg_dump/psql as superuser.
+- ✅ D — Docker setup (spin up containers, verify connectivity)
+
+## 🚀 LIVE at https://notes.aniqsafri.my (deployed 2026-08-02)
 
 ## Backend (B)
 - ✅ Migrations (users, notes, labels, note_labels, cache, jobs)
@@ -27,6 +31,35 @@
 - ✅ LabelController (index, store, destroy)
 - ✅ Policies (LabelPolicy, NotePolicy) — owner-only access; replaces the
      inline authorizeLabel()/authorizeNote() helpers per code-standard.md
+- ✅ OAuth providers gated on configuration — AuthController::enabledProviders()
+     returns only providers whose client_id is actually set, and both redirect()
+     and callback() guard on it. Previously the guard only checked the provider was
+     *supported*, so with GOOGLE_CLIENT_ID blank in production, /auth/google built a
+     Socialite redirect with an empty client_id and dumped the user on Google's own
+     "Error 401: invalid_client" page — a dead end with no route back, since
+     AuthController's try/catch wraps ->user() but not ->redirect(). The login view
+     now renders only enabled providers (list passed FROM the route, not computed in
+     Blade, per code-standard.md) with a fallback message if none are configured.
+     $allowedProviders became the const PROVIDERS as the single source of truth.
+- ✅ Stay logged in — SESSION_LIFETIME raised from Laravel's stock 120 minutes to
+     525600 (365 days), so the app no longer signs you out between visits. The
+     window is ROLLING: StartSession re-issues the session cookie on every response
+     and file GC keys off mtime, so this means "signed out only after a full year of
+     never opening the app", not "signed out annually". Capped at 365 rather than
+     something larger because Chrome and Edge silently truncate cookie expiry at
+     ~400 days — a bigger number would give a false impression of what is set.
+     Rejected Laravel's remember-me: the custom users migration never included a
+     remember_token column (stock Laravel ships $table->rememberToken(); this one
+     dropped it with password and email_verified_at), so Auth::login($user, true)
+     would SQL-error, and fixing it properly meant a production schema change to
+     solve what one config value already solves.
+     The default now lives in config/session.php, not just .env — every .env file
+     is gitignored, so a value set only there would vanish on a fresh clone.
+- ✅ Fixed .env.example shipping SESSION_DRIVER=database — a real trap, since this
+     project has no sessions table. Anyone cloning fresh and copying the example
+     (or omitting SESSION_DRIVER entirely, since config/session.php also defaulted
+     to 'database') got a 500 on the very first request: relation "sessions" does
+     not exist. Both the example and the config default are now 'file'.
 - ✅ Search (query scope on Note model)
 - ✅ Form Requests (StoreNoteRequest, UpdateNoteRequest, StoreLabelRequest)
 
@@ -88,9 +121,27 @@
 - ✅ nginx.conf — `^~ /build/` prefix match (wins over the \.php$ regex, so hashed
      assets never wake php-fpm) with immutable caching, gzip, client_max_body_size
      10m for large Tiptap documents, and a dotfile deny.
-- ⬜ NPM proxy host configured (notes.aniqsafri.my)
-- ⬜ SSL via Let's Encrypt
-- ⬜ 2GB swapfile on the VPS — composer install needs ~400MB on a 1GB box
+- ✅ NPM proxy host configured (notes.aniqsafri.my → stickynotes_nginx:80, scheme
+     http — NPM terminates TLS and speaks plain http over proxy_network)
+- ✅ SSL via Let's Encrypt (Force SSL + HTTP/2)
+- ✅ 2GB swapfile on the VPS — vindicated immediately: `composer install` pushed
+     179Mi into swap. The box has 961Mi total with ~470Mi available, so without it
+     this was a coin flip on the OOM killer.
+- ✅ Cloudflare sits IN FRONT of NPM — notes.aniqsafri.my resolves to Cloudflare
+     (104.21.84.4 / 172.67.184.8), not the VPS (165.245.180.61). Two settings are
+     load-bearing and not obvious:
+       • SSL/TLS mode must be Full or Full (strict). On "Flexible", Cloudflare
+         speaks http to NPM, NPM's Force SSL 301s back to https, and you get an
+         infinite ERR_TOO_MANY_REDIRECTS loop.
+       • "Always Use HTTPS" must be ON. Because Cloudflare speaks https to NPM
+         regardless of the client's scheme, NPM never SEES a plain-http request,
+         so its Force SSL toggle never fires — plain http returned 200 until this
+         was enabled. The edge redirect is Cloudflare's job, not NPM's.
+     ⚠ Keep Rocket Loader and JS Auto Minify OFF: Rocket Loader reorders scripts
+     and reliably breaks Alpine's init, which would silently kill the whole editor.
+- ✅ SESSION_SECURE_COOKIE=true in production .env — set before the first login so
+     the session cookie is never transmitted over plain http.
+- ✅ D — Docker setup (containers up, connectivity verified end to end)
 
 ## Bug Fixes
 - ✅ Note editor modal — Save/Close buttons were clipped and unreachable when a
@@ -163,12 +214,32 @@
      logo. Moved to line 1 with a comment explaining why it must stay there.
      Fixed pre-deploy because it would have been immediately visible on the live
      site.
+- ✅ Deleted the orphaned resources/views/welcome.blade.php — Laravel's default
+     landing page, unreachable since `/` redirects to notes.index and nothing else
+     referenced it. Not cosmetic: tailwind.config.js scans
+     `./resources/**/*.blade.php`, so that file's classes (dark:, starting:,
+     motion-safe: — used nowhere else) were being compiled into the shipped bundle.
+     Removing it cut the CSS from 30.04 kB to 20.29 kB, ~32%.
 - ✅ Removed unused `@tailwindcss/vite ^4.0.0` from package.json — never imported
      by vite.config.js; styling runs through the `tailwindcss ^3.4.19` PostCSS
      path. Dropped 23 lockfile entries: a second Tailwind major (4.3.3, resolved
      twice), @tailwindcss/node, and all the @tailwindcss/oxide native binaries.
 
 ## Testing
+- ✅ tests/Feature/AuthProviderTest.php — 8 tests covering the public routing
+     surface and OAuth provider gating: root redirect, guest→login via the
+     AuthenticationException handler, enabledProviders() filtering, the login view
+     showing/hiding each button, 404 on an unconfigured provider, 404 on an unknown
+     provider, and the no-providers fallback, plus a guard on the session lifetime
+     and expire_on_close. No DB needed — every path redirects or renders before
+     touching a model.
+     Note: deliberately does NOT assert config('session.driver') — phpunit.xml pins
+     SESSION_DRIVER=array for the test run, so such an assertion would pass no
+     matter what the committed default is and would prove nothing.
+     Replaced the scaffold ExampleTest, which asserted GET / returns 200. That
+     stopped being true the moment the app added the `/` → notes.index redirect, so
+     it had been failing the whole time — invisible because the suite was only ever
+     run as `--testsuite=Unit`. Full suite is now 28 tests / 49 assertions, green.
 - ✅ tests/Unit/TiptapRendererTest.php — 20 tests / 34 assertions covering every
      node type and mark, HTML escaping, null+empty docs, the depth cap, and a
      regression guard that renders repeatedly (the old named-function version
@@ -176,11 +247,21 @@
      uses the e()/collect() helpers; no DB or factories needed.
 
 ## Known Follow-ups
-- ⬜ Tests — Feature suite still holds only ExampleTest, and no Label/Note
-     factories exist yet. Next targets: LabelController::destroy redirect
-     behaviour, 403 on a foreign label, and the six NotePolicy-guarded note
-     actions. A feature test asserting /notes renders with 2+ notes would also
-     have caught the redeclare fatal before it reached the browser.
+- ⬜ Tests — AuthProviderTest now covers the auth surface, but no Label/Note
+     factories exist yet, so nothing covers the authenticated paths. Next targets:
+     LabelController::destroy redirect behaviour, 403 on a foreign label, and the
+     six NotePolicy-guarded note actions. A feature test asserting /notes renders
+     with 2+ notes would also have caught the redeclare fatal before the browser.
+- ⬜ Google OAuth not configured — GOOGLE_CLIENT_ID/SECRET are blank in production.
+     No longer user-visible (the button is hidden and /auth/google 404s), so this is
+     now a feature gap rather than a bug. Add credentials in the Google Cloud
+     Console with redirect URI https://notes.aniqsafri.my/auth/google/callback, put
+     them in the production .env, then `config:clear && optimize` — the button
+     reappears on its own, no code change.
+- ⬜ No database backups — nothing dumps `stickynotes` anywhere. Suggested cron:
+     `0 3 * * * docker exec shared_postgres pg_dump -U stickynotes_user stickynotes
+     | gzip > ~/backups/stickynotes-$(date +\%F).sql.gz && find ~/backups
+     -name '*.sql.gz' -mtime +14 -delete`
 - ⬜ `archiveNote()` in notes.js discards unsaved edits — it PATCHes /archive and
      then calls `window.location.reload()`, so any title/content typed since the
      modal opened is lost. Either save first, or disable the button while dirty.

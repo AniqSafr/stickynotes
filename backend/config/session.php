@@ -16,9 +16,15 @@ return [
     | Supported: "file", "cookie", "database", "memcached",
     |            "redis", "dynamodb", "array"
     |
+    | StickyNotes note: the default below is 'file', NOT Laravel's stock
+    | 'database'. This app has no sessions migration by design (see
+    | progress-tracker.md), so a 'database' default 500s on the first request
+    | whenever SESSION_DRIVER is missing from .env. File sessions live on the
+    | ./backend bind mount in production, so they survive container rebuilds.
+    |
     */
 
-    'driver' => env('SESSION_DRIVER', 'database'),
+    'driver' => env('SESSION_DRIVER', 'file'),
 
     /*
     |--------------------------------------------------------------------------
@@ -30,9 +36,18 @@ return [
     | to expire immediately when the browser is closed then you may
     | indicate that via the expire_on_close configuration option.
     |
+    | StickyNotes note: 525600 minutes = 365 days, deliberately long instead of
+    | Laravel's stock 120. This is a single-user personal notes app synced across
+    | machines; re-authenticating every 2 hours is friction with no real security
+    | benefit. The window is ROLLING — StartSession re-issues the cookie on every
+    | response and file GC keys off mtime — so this means "signed out only after
+    | a full year of never opening the app", not "signed out every year".
+    | Kept under the ~400-day cap Chrome and Edge silently apply to cookie
+    | expiry; a larger number here would be quietly truncated by the browser.
+    |
     */
 
-    'lifetime' => (int) env('SESSION_LIFETIME', 120),
+    'lifetime' => (int) env('SESSION_LIFETIME', 525600),
 
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 

@@ -1,8 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\NoteController;
 use App\Http\Controllers\LabelController;
+use App\Http\Controllers\NoteController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,7 +19,12 @@ Route::get('/login', function () {
     if (auth()->check()) {
         return redirect()->route('notes.index');
     }
-    return view('auth.login');
+
+    // Which OAuth buttons to render is decided here, not in the view —
+    // code-standard.md keeps logic out of Blade.
+    return view('auth.login', [
+        'providers' => AuthController::enabledProviders(),
+    ]);
 })->name('login');
 
 Route::get('/auth/{provider}', [AuthController::class, 'redirect'])

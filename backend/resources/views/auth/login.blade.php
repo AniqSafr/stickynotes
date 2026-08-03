@@ -23,7 +23,10 @@
             <p class="text-sm text-red-500 mb-4">{{ session('error') }}</p>
         @endif
 
-        {{-- OAuth buttons --}}
+        {{-- OAuth buttons. $providers comes from the login route and lists only
+             providers with credentials configured, so a provider that would dead-end
+             on its own error page is never offered. --}}
+        @if (in_array('google', $providers))
         <a href="{{ route('auth.redirect', 'google') }}"
            class="flex items-center justify-center gap-3 w-full border border-gray-300
                   rounded-lg py-3 mb-3 font-medium text-gray-800 hover:bg-gray-50 transition">
@@ -35,7 +38,9 @@
             </svg>
             Continue with Google
         </a>
+        @endif
 
+        @if (in_array('github', $providers))
         <a href="{{ route('auth.redirect', 'github') }}"
            class="flex items-center justify-center gap-3 w-full bg-gray-900
                   rounded-lg py-3 mb-4 font-medium text-white hover:bg-gray-800 transition">
@@ -44,6 +49,13 @@
             </svg>
             Continue with GitHub
         </a>
+        @endif
+
+        @if (empty($providers))
+            <p class="text-sm text-red-500 mb-4">
+                No sign-in method is configured. Set the OAuth credentials in .env.
+            </p>
+        @endif
 
         {{-- Footer --}}
         <p class="text-xs text-center text-gray-400">

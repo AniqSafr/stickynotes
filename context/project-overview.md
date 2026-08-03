@@ -20,7 +20,7 @@ via a browser — no platform lock-in.
 | Rich Text    | Tiptap editor                     |
 | Database     | PostgreSQL 16 (shared container)  |
 | Auth         | Laravel Socialite (Google/GitHub) |
-| Session      | File-based (persisted via bind mount) |
+| Session      | File-based, 365-day rolling — no idle logout |
 | Web Server   | Nginx (Alpine)                    |
 | Container    | Docker + Docker Compose           |
 | Reverse Proxy| Nginx Proxy Manager (NPM)         |
@@ -36,6 +36,12 @@ via a browser — no platform lock-in.
   bind-mounts ./backend into the container, so storage/framework/sessions lives on
   the host and survives `docker compose down` — the usual "file sessions vanish
   with the container" objection does not apply to this setup.
+- Log in once, no idle logout: SESSION_LIFETIME is 365 days rather than Laravel's
+  stock 2 hours. The window is ROLLING (the cookie is re-issued on every response),
+  so it means "signed out only after a year of never opening the app". Chose this
+  over Laravel's remember-me because the custom users migration has no
+  remember_token column, so that route would need a production schema change to
+  solve what one config value already solves.
 - Compiled Vite assets are committed (backend/public/build): the 1GB production
   VPS cannot run a Rollup build, so assets are built on the dev machine instead.
 

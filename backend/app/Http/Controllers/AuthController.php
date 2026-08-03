@@ -9,10 +9,29 @@ use Laravel\Socialite\Facades\Socialite;
 class AuthController extends Controller
 {
     /**
-     * Supported OAuth providers.
+     * OAuth providers this app knows how to talk to.
      * Add more here in the future without changing other methods.
      */
-    private array $allowedProviders = ['google', 'github'];
+    private const PROVIDERS = ['google', 'github'];
+
+    /**
+     * Providers that are supported AND actually have credentials configured.
+     *
+     * A provider with a blank client_id is not usable: Socialite happily builds
+     * a redirect with an empty client_id and the provider answers with its own
+     * error page ("Error 401: invalid_client" for Google), which the user cannot
+     * recover from. Treating unconfigured as unavailable means the button is
+     * hidden AND the route 404s, instead of a dead end.
+     *
+     * Static so the login view can ask without instantiating the controller.
+     */
+    public static function enabledProviders(): array
+    {
+        return array_values(array_filter(
+            self::PROVIDERS,
+            fn (string $provider) => filled(config("services.{$provider}.client_id"))
+        ));
+    }
 
     /**
      * Redirect the user to the OAuth provider's login page.
@@ -21,8 +40,8 @@ class AuthController extends Controller
      */
     public function redirect(string $provider)
     {
-        // Guard against unsupported providers
-        if (!in_array($provider, $this->allowedProviders)) {
+        // Guard against unsupported or unconfigured providers
+        if (! \in_array($provider, self::enabledProviders(), true)) {
             abort(404);
         }
 
@@ -36,8 +55,8 @@ class AuthController extends Controller
      */
     public function callback(string $provider)
     {
-        // Guard against unsupported providers
-        if (!in_array($provider, $this->allowedProviders)) {
+        // Guard against unsupported or unconfigured providers
+        if (! \in_array($provider, self::enabledProviders(), true)) {
             abort(404);
         }
 
@@ -56,20 +75,20 @@ class AuthController extends Controller
         $user = User::firstOrCreate(
             [
                 // These are the "find by" conditions
-                'provider'    => $provider,
+                'provider' => $provider,
                 'provider_id' => $socialUser->getId(),
             ],
             [
                 // These are filled in only when creating a new record
-                'name'   => $socialUser->getName(),
-                'email'  => $socialUser->getEmail(),
+                'name' => $socialUser->getName(),
+                'email' => $socialUser->getEmail(),
                 'avatar' => $socialUser->getAvatar(),
             ]
         );
 
         // Update name and avatar in case they changed on provider side
         $user->update([
-            'name'   => $socialUser->getName(),
+            'name' => $socialUser->getName(),
             'avatar' => $socialUser->getAvatar(),
         ]);
 
