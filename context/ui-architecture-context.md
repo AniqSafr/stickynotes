@@ -20,6 +20,10 @@
 ## Layout Structure
 - layouts/app.blade.php — main authenticated layout (sidebar + content, desktop; bottom nav on mobile)
 - layouts/auth.blade.php — unauthenticated layout (centered card, gradient bg, decorative blurred sticky shapes)
+- layouts/note-window.blade.php — bare shell for a single note opened in its own
+  browser window. NO sidebar, NO bottom nav, NO editor modal — the window must
+  not drag the app chrome along. Sets `data-note-window` on <body>, which is how
+  notes.js tells a popup apart from the grid page.
 
 ## Blade Components (resources/views/components/)
 - <x-sidebar />          — desktop-only left nav (logo, All Notes/Pinned/Archive, labels list, user footer)
@@ -27,18 +31,36 @@
 - <x-note-card />         — single note card in grid (color bg, title, content preview, label chips, pin indicator)
 - <x-label-chip />        — label tag; two states: unselected (white/outlined) and selected (solid color + checkmark)
 - <x-color-picker />      — 7 color swatch circles, selected = accent-colored ring
-- <x-note-editor-modal /> — shared modal for create AND edit (archive/delete icons only shown when editing existing note)
+- <x-note-editor-modal /> — modal CHROME only (backdrop + panel); the editor
+                            itself is <x-note-editor-body />
+- <x-note-editor-body />  — the actual editor (colours, title, Tiptap, toolbar,
+                            labels, footer), rendered by BOTH the modal and the
+                            standalone note window so the two cannot drift apart.
+                            `:standalone="true"` drops the Close button.
 - <x-search-bar />        — search input with icon, top bar
 - <x-empty-state />       — shown when no notes / no search results / no labels
 - <x-view-toggle />       — grid/list icon toggle button group
 
 ## Pages (resources/views/pages/)
 - notes/index.blade.php    — main grid (all notes + pinned + others sections)
+- notes/window.blade.php   — one note filling its own browser window
 - notes/archive.blade.php  — archive view (muted cards, restore/delete actions)
 - labels/index.blade.php   — accessed via sidebar "+", inline management
 - auth/login.blade.php     — OAuth login page
 
 ## Component Behavior Notes
+- Note card opening:
+  - SINGLE click → editor modal (delayed ~220ms so a double-click can cancel it)
+  - DOUBLE click → the note opens in its own resizable browser window
+  - Clicks on buttons/links inside a card never open the note (see the
+    INTERACTIVE guard in notes.js)
+- Note editor footer has NO Save button — the note autosaves ~900ms after you
+  stop typing, on close, and as a last chance when the page goes away. The
+  footer shows a status instead: "Saving…" / "Saved" / "Couldn't save" + Retry /
+  "Session expired" + Reload.
+- Note grid order: most recently CHANGED first (updated_at), within the Pinned
+  and Others sections. The grid re-sorts when an editing session ends — never
+  while you are typing.
 - Note card checklist content: checked items show checkmark icon (not just checkbox)
 - Label chip states:
   - Unselected: white/light bg, border, colored dot + text

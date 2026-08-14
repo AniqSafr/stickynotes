@@ -36,6 +36,26 @@
 - Vanilla JS or Alpine.js for interactivity (no full React/Vue)
 - Tiptap initialized in its own module: resources/js/editor.js
 - Keep JS minimal - let Blade/PHP do the heavy lifting
+- Clickable cards bind their behaviour through ONE delegated listener in
+  notes.js, never an inline `onclick` in Blade (logic out of Blade, one handler
+  instead of one closure per card). Every such listener must first bail on the
+  shared `INTERACTIVE` selector, so buttons/links/inputs inside a card cannot
+  fall through to the card's own action - centralised there so no child element
+  has to remember stopPropagation().
+- The editor autosaves; there is no Save button. Two rules keep that safe:
+  1. Capture the baseline snapshot from the fully mounted editor BEFORE arming
+     the watchers. Arming first means the first keystroke compares against
+     nothing and saves, which - combined with updated_at ordering - drags every
+     note you merely opened to the top of the grid.
+  2. One canonical `payload()`/`snapshot()` pair produces both the baseline and
+     every later comparison, so normalisation differences cannot fake a diff.
+- Anything a new record needs from its create response (e.g. `note_id`) is a
+  CONTRACT - pin it with a test. Autosave POSTs again on every keystroke if the
+  id never comes back, silently multiplying one note into dozens.
+- Cross-window coordination goes through the `stickynotes` BroadcastChannel.
+  Saves only MARK the grid stale; only the end of an editing session (window
+  closed, modal closed) reloads it. Broadcasting a reload per save would refresh
+  the grid about once a second while typing.
 
 ## CSS
 - Use Tailwind CSS utility classes
@@ -52,6 +72,22 @@
 ## Database
 - Always use migrations - never edit DB manually
 - Use snake_case for column names
+- `updated_at` is the canonical sort key for every note list (grid and archive),
+  NOT `created_at`. The UI means "most recently changed first", so editing an old
+  note brings it back to the top. Note that Laravel's `->latest()` defaults to
+  `created_at` - always name the column: `->latest('updated_at')`.
+  Always follow it with `->latest('id')`: timestamps are stored at SECOND
+  precision, so without a tiebreak two notes touched in the same second come
+  back in arbitrary order and the grid visibly reshuffles between reloads.
+- A `belongsToMany` sync()/detach() writes only the pivot table and does NOT
+  touch the parent's `updated_at`. When ordering depends on it, `touch()` the
+  parent explicitly - see NoteController::update(), where a label-only edit
+  would otherwise fail to reorder the note.
+- PostgreSQL does NOT auto-index a foreign key column the way MySQL/InnoDB does.
+  `foreignId()->constrained()` creates the CONSTRAINT only, so an FK column needs
+  an explicit index. Cardinality decides whether a column deserves its own index;
+  it says nothing about its worth as a member of a compound index - a boolean in
+  the right position keeps an ORDER BY as a plain index range scan.
 - Soft deletes via is_archived boolean (not Laravel's SoftDeletes trait)
   because we want explicit archive UI control
 - Foreign keys must have onDelete constraints defined
@@ -62,6 +98,14 @@
 - Use Policies for model-level authorization
 - Do not perform ownership checks inline in controllers
 - Validate ownership for all note and label actions
+- A bare `exists:table,id` is NOT an ownership check - it asks "does this row
+  exist anywhere", with no `WHERE user_id`. Any rule validating an id that
+  belongs to a user must scope it:
+  `Rule::exists('labels', 'id')->where('user_id', $this->user()->id)`.
+  Policies guard the model being acted on; they do not guard ids passed IN the
+  payload, so a foreign id sails straight through to a sync() unless the
+  validation rule stops it. (This bit us on `label_ids.*`: a note could be
+  tagged with another user's label, exposing their label name on your card.)
 
 ## Testing
 - Add feature tests for controllers, routes, and major user workflows

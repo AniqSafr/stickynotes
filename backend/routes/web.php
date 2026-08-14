@@ -72,6 +72,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/notes/{note}/json', [NoteController::class, 'show'])
         ->name('notes.show');
 
+    // Standalone single-note page, opened in its own browser window by a
+    // double-click on a note card. Chrome-free layout, no sidebar or modal.
+    Route::get('/notes/{note}/window', [NoteController::class, 'window'])
+        ->name('notes.window');
+
     // --- Labels ---
     Route::get('/labels', [LabelController::class, 'index'])
         ->name('labels.index');

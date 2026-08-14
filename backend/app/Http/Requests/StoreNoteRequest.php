@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreNoteRequest extends FormRequest
 {
@@ -16,12 +17,18 @@ class StoreNoteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'title'     => ['nullable', 'string', 'max:255'],
-            'content'   => ['nullable', 'array'],   // Tiptap JSON
-            'color'     => ['required', 'string', 'in:yellow,green,pink,blue,purple,white,grey'],
+            'title' => ['nullable', 'string', 'max:255'],
+            'content' => ['nullable', 'array'],   // Tiptap JSON
+            'color' => ['required', 'string', 'in:yellow,green,pink,blue,purple,white,grey'],
             'is_pinned' => ['boolean'],
             'label_ids' => ['nullable', 'array'],
-            'label_ids.*' => ['integer', 'exists:labels,id'],
+            // Scoped to the owner — see the matching note in UpdateNoteRequest.
+            // A bare `exists:labels,id` lets a crafted request attach another
+            // user's label to your note.
+            'label_ids.*' => [
+                'integer',
+                Rule::exists('labels', 'id')->where('user_id', $this->user()->id),
+            ],
         ];
     }
 }

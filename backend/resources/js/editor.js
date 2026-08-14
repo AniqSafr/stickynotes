@@ -5,10 +5,15 @@ import TaskItem from '@tiptap/extension-task-item';
 
 /**
  * Initialize a fresh Tiptap editor instance inside #tiptap-editor.
- * Called every time the modal opens — we destroy any previous
+ * Called every time the editor opens — we destroy any previous
  * instance first to avoid memory leaks or duplicate editors.
+ *
+ * `onUpdate` is how the autosave in notes.js hears about typing. Tiptap does
+ * NOT fire it for the initial `content` passed here, only for real edits — but
+ * notes.js does not rely on that: it captures its baseline snapshot and arms
+ * itself only after this returns.
  */
-export function initTiptapEditor(initialContent = null) {
+export function initTiptapEditor(initialContent = null, { onUpdate = null } = {}) {
     // Destroy previous instance if one exists
     if (window.tiptapEditor) {
         window.tiptapEditor.destroy();
@@ -39,6 +44,7 @@ export function initTiptapEditor(initialContent = null) {
             }),
         ],
         content: initialContent ?? '',
+        onUpdate: onUpdate ?? undefined,
         editorProps: {
             attributes: {
                 class: 'focus:outline-none min-h-[100px]',

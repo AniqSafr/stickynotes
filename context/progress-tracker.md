@@ -89,6 +89,82 @@
      new note can be created already pinned. The `/pin` route is retained for a
      future hover-button directly on the card.
 
+- ✅ Notes open in their own window — double-click any note card and it opens as
+     a standalone, resizable browser window (`GET /notes/{note}/window` →
+     `NoteController::window()` → `notes/window.blade.php` on the new bare
+     `layouts/note-window` shell). Single click still opens the modal, delayed
+     ~220ms so a double-click can cancel it. Restores the multi-window workflow
+     the app exists to replace: the modal was locked to `md:max-w-lg` /
+     `max-h-[85dvh]`, so long notes scrolled inside a small box and two notes
+     could never sit side by side.
+     The editor markup was extracted into `<x-note-editor-body />`, rendered by
+     BOTH the modal and the window, so they cannot drift apart — the modal file
+     is now chrome only. The window is authorized in its own right via the
+     existing NotePolicy::view (it prints the note's title, so relying on the
+     later /json fetch would leak it first), and embeds no note payload: x-init
+     calls the same `openEditor()` the modal uses.
+     Window features are a HINT — the browser may open a tab instead (it always
+     will on mobile, where the page renders full-screen and works fine), and a
+     blocked popup falls back to same-tab navigation. Naming the window
+     `note-{id}` means double-clicking the same note twice focuses the existing
+     window instead of spawning a duplicate.
+     The card's inline `onclick` was replaced by ONE delegated listener in
+     notes.js, which first bails on an `INTERACTIVE` selector so buttons inside
+     a card (x-archived-note-card's Restore/Delete) can't fall through to
+     "open the note".
+- ✅ Autosave — the Save button is GONE. Edits persist ~900ms after you stop
+     typing, on close, and as a last-chance `keepalive` fetch on
+     visibilitychange/pagehide. The footer reports status instead
+     (Saving…/Saved/Couldn't save + Retry/Session expired + Reload); the old
+     `alert()` is gone, since a modal alert mid-typing is unusable when saves
+     are automatic. Four guards make this safe:
+       • Baseline snapshot is captured from the mounted editor BEFORE arming the
+         watchers. Arming first means the first keystroke compares against
+         nothing and saves — and with the new updated_at ordering, every note
+         you merely OPENED would jump to the top of the grid.
+       • One canonical `payload()`/`snapshot()` pair produces both the baseline
+         and every comparison, so label order / null-vs-'' / boolean coercion /
+         Tiptap JSON shaping cannot fake a diff.
+       • `inFlight`/`pendingSave`: a new note has no id until its first POST
+         returns, so a second debounce firing mid-flight would create a
+         DUPLICATE note.
+       • A blank new note (no title, `tiptapEditor.isEmpty`) is never created.
+     Known lifecycle limitation, documented in code: an autosave already in
+     flight could in principle land after the keepalive flush and overwrite
+     newer text. Sub-second window, same connection, normally ordered. Fixing it
+     properly needs a revision column on `notes` + a conflict check in update().
+- ✅ Grid re-sorts when editing FINISHES, not while typing — cross-window
+     coordination over a `stickynotes` BroadcastChannel. A save only marks the
+     grid stale (`note-changed`); the reload happens on `note-window-closed`, on
+     the grid's own modal closing, or when the grid regains focus (self-healing
+     for a popup killed without firing pagehide), and never while an editor is
+     open. Broadcasting a reload per save — the obvious implementation — would
+     have refreshed the grid roughly once a second while typing in a popup.
+- ✅ Notes ordered by last change — `->latest()` is Laravel shorthand for
+     `created_at desc`, which is very easy to misread as "newest activity", so
+     editing a six-month-old note left it at the bottom of the grid. Now
+     `->latest('updated_at')->latest('id')` in index() and archiveIndex().
+     The id tiebreak is not cosmetic: Laravel stores timestamps at SECOND
+     precision, so two notes touched in the same second came back in arbitrary
+     order and the grid visibly reshuffled between reloads (caught by a failing
+     test, not by inspection).
+     `labels()->sync()` writes only the pivot and never touches
+     `notes.updated_at`, so update() now `touch()`es explicitly when the pivot
+     actually changed — otherwise a label-only edit silently failed to reorder.
+     Opening a note without editing does NOT bump it: Eloquent's dirty check
+     makes an unchanged update() a no-op, and the client's snapshot guard stops
+     the request being sent at all.
+- ✅ Added the first index on `notes` —
+     `(user_id, is_archived, is_pinned, updated_at)`. The table had NONE:
+     `foreignId()->constrained()` creates the FK constraint, and unlike
+     MySQL/InnoDB, PostgreSQL does NOT auto-index the column, so production had
+     no index on user_id either. is_pinned is included deliberately — the grid
+     issues exactly two shapes (pinned=true / pinned=false), so with it in third
+     position every equality predicate is a leading-edge prefix and Postgres
+     walks one contiguous range ALREADY sorted by updated_at, with no sort node.
+     (Low cardinality argues against indexing a boolean on its own; it says
+     nothing about its worth as a compound member.)
+
 ## Deployment
 - ✅ Dockerfile finalized — now a runtime-only image. Every build step after
      WORKDIR was deleted: docker-compose.yml bind-mounts ./backend over /var/www,
@@ -179,6 +255,34 @@
      code/strike/underline marks, plus a MAX_DEPTH=20 recursion cap. Same gap
      class as the orderedList omission above: all reachable via StarterKit input
      rules without any toolbar button.
+- ✅ A note could be tagged with ANOTHER user's label. Store/UpdateNoteRequest
+     validated `label_ids.*` with a bare `exists:labels,id`, which asks whether
+     a label exists ANYWHERE rather than whether it belongs to the requester —
+     no `WHERE user_id`. Confirmed exploitable end to end: a crafted PATCH
+     returned 200, created the pivot row, rendered the victim's label NAME and
+     colour on the attacker's own card (label names are exactly the sensitive
+     kind — "Job applications", "Medical"), and inflated the note count beside
+     that label in the victim's sidebar. Their note *content* stayed private:
+     index() scopes to `$user->notes()`.
+     Not reachable from the UI, which only offers your own labels — but label
+     ids are sequential integers, so guessing one is trivial. Harmless today
+     with a single account; a real hole the moment a second user exists, and
+     nobody re-audits validation rules at that point.
+     Fixed with `Rule::exists('labels', 'id')->where('user_id', $this->user()->id)`
+     in BOTH requests. authorize() rejects guests before rules() runs, so
+     user() is never null there.
+- ✅ `archiveNote()` discarding unsaved edits — FIXED (was a Known Follow-up).
+     It PATCHed /archive and reloaded, so anything typed since the modal opened
+     was lost. `archiveNote()` now `await`s `flushSave()` first. Closing the
+     modal, clicking the backdrop and pressing Escape were all silently losing
+     edits the same way; autosave plus the flush-on-close closes all of them.
+- ✅ UserFactory referenced columns that do not exist — `password`,
+     `email_verified_at` and `remember_token` were all left over from Laravel's
+     scaffold, but create_users_table dropped every one of them (auth is
+     OAuth-only via Socialite). Any `User::factory()` call would have failed on
+     a missing column, which is the real reason no test had ever covered an
+     authenticated path. Rewritten to match the actual schema, which unblocked
+     NoteFactory, LabelFactory and every test below.
 - ✅ Editor modal's Delete button could never work — it silently did nothing. The
      modal is only ever opened with a note id from x-note-card, which renders on the
      active-notes grid, so it always held a NON-archived note — and
@@ -245,13 +349,44 @@
      regression guard that renders repeatedly (the old named-function version
      fataled on the second call). Extends Tests\TestCase because the renderer
      uses the e()/collect() helpers; no DB or factories needed.
+- ✅ Factories — UserFactory rewritten to match the real schema (see Bug Fixes),
+     plus new NoteFactory (with pinned()/archived() states, and a minimal valid
+     Tiptap doc for content) and LabelFactory. These are what finally made the
+     authenticated paths testable.
+- ✅ tests/Feature/NoteOrderingTest.php — 8 tests on "most recently CHANGED
+     first": updated_at beats created_at in both the pinned and unpinned
+     sections and on the archive page; editing an old note moves it to the top;
+     attaching AND detaching a label alone still bumps it (guards the touch()
+     after sync()); an identical no-op update does NOT bump it; and notes
+     sharing an updated_at fall back to newest id. That last one exists because
+     the suite caught it: two notes tied at second precision came back in
+     arbitrary order.
+- ✅ tests/Feature/NoteWindowTest.php — 4 tests: owner gets 200 and the right
+     view, a foreign note 403s (the route must authorize in its own right), a
+     guest is redirected, and the window page omits the app chrome — asserting
+     exactly ONE #tiptap-editor on the page, since two would fight over the mount.
+- ✅ tests/Feature/NoteJsonContractTest.php — 4 tests pinning the JSON contract
+     autosave depends on: store() returns note_id, update() returns note_id, and
+     show() returns every field openEditor() populates. Without note_id a new
+     note re-POSTs on every keystroke, multiplying one note into dozens — a
+     failure that is completely invisible in the editor.
+- ✅ tests/Feature/NoteLabelOwnershipTest.php — 4 tests: a foreign label id is
+     rejected with 422 on both create and update and leaves no pivot row, while
+     your own labels still attach and an empty label list still saves (the two
+     regression guards that prove the scoping did not break the normal path).
+     Full suite is now 49 tests / 106 assertions, green (was 28).
 
 ## Known Follow-ups
-- ⬜ Tests — AuthProviderTest now covers the auth surface, but no Label/Note
-     factories exist yet, so nothing covers the authenticated paths. Next targets:
-     LabelController::destroy redirect behaviour, 403 on a foreign label, and the
-     six NotePolicy-guarded note actions. A feature test asserting /notes renders
-     with 2+ notes would also have caught the redeclare fatal before the browser.
+- ⬜ Tests — Note/Label/User factories now exist and the note paths are covered
+     (see Testing above), but LabelController is still untested: destroy()
+     redirect behaviour and 403 on a foreign label.
+- ⬜ A note holding a label that is later DELETED will 422 on every autosave,
+     because `label_ids.*` requires the label to exist. Pre-existing (the old
+     bare `exists` rule failed the same way), but autosave makes it more
+     visible: the footer sits on "Couldn't save" and Retry keeps failing until
+     the editor is reopened. No infinite loop — Retry is manual — but the user
+     is stuck with no explanation. Fix is probably to surface the validation
+     message, or to drop unknown label ids client-side before saving.
 - ⬜ Google OAuth not configured — GOOGLE_CLIENT_ID/SECRET are blank in production.
      No longer user-visible (the button is hidden and /auth/google 404s), so this is
      now a feature gap rather than a bug. Add credentials in the Google Cloud

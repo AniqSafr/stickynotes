@@ -47,11 +47,19 @@ class NoteController extends Controller
             $query->where('color', $color);
         }
 
-        // Separate pinned and unpinned for grid sections
-        $pinnedNotes = (clone $query)->pinned()->latest()->get();
+        // Separate pinned and unpinned for grid sections.
+        // Ordered by updated_at, NOT created_at (Laravel's ->latest() default):
+        // the grid means "most recently changed first", so editing an old note
+        // brings it back to the top. See the composite index added in
+        // add_updated_at_index_to_notes_table.
+        //
+        // id breaks ties: Laravel stores timestamps at SECOND precision, so two
+        // notes touched in the same second would otherwise come back in whatever
+        // order the database felt like — visibly reshuffling between reloads.
+        $pinnedNotes = (clone $query)->pinned()->latest('updated_at')->latest('id')->get();
         $unpinnedNotes = $pinnedOnly
             ? collect()  // if viewing "Pinned" page, don't show a separate "Others" section
-            : (clone $query)->where('is_pinned', false)->latest()->get();
+            : (clone $query)->where('is_pinned', false)->latest('updated_at')->latest('id')->get();
 
         // Labels for sidebar
         $labels = $user->labels()->orderBy('name')->get();
@@ -101,10 +109,21 @@ class NoteController extends Controller
 
         $note->update($request->validated());
 
+        // sync()/detach() write the note_labels pivot and never touch
+        // notes.updated_at, so a label-only edit would not move the note to the
+        // top of the grid. Touch explicitly when the pivot actually changed —
+        // sync() reports what it did, detach() returns the number of rows removed.
         if ($request->has('label_ids')) {
-            $note->labels()->sync($request->label_ids);
+            $changes = $note->labels()->sync($request->label_ids);
+            $pivotChanged = collect($changes)->flatten()->isNotEmpty();
         } else {
-            $note->labels()->detach();
+            $pivotChanged = $note->labels()->detach() > 0;
+        }
+
+        // Guarded on wasChanged() so we never write twice: update() already
+        // bumped the timestamp if any attribute was dirty.
+        if ($pivotChanged && ! $note->wasChanged()) {
+            $note->touch();
         }
 
         if ($request->wantsJson()) {
@@ -192,10 +211,36 @@ class NoteController extends Controller
             ->notes()
             ->archived()
             ->with('labels')
-            ->latest()
+            ->latest('updated_at')   // most recently changed first, same as the grid
+            ->latest('id')           // deterministic tiebreak, see index() above
             ->get();
 
         return view('notes.archive', compact('notes'));
+    }
+
+    /**
+     * Render one note as a standalone page, meant to be opened in its own
+     * browser window (double-click a note card). Resizable, movable, and
+     * independent of the grid — the multi-window workflow this app exists
+     * to replace relied on.
+     * Route: GET /notes/{note}/window
+     *
+     * Authorized in its own right: the page prints the note's title, so a
+     * foreign note must 403 here rather than relying on the /json fetch that
+     * the page makes afterwards.
+     *
+     * Deliberately passes no note payload — the view calls the same
+     * openEditor() path the modal uses, which fetches show() below. One code
+     * path, one payload shape, nothing to keep in sync.
+     */
+    public function window(Note $note): View
+    {
+        $this->authorize('view', $note);
+
+        return view('notes.window', [
+            'note' => $note,
+            'allLabels' => Auth::user()->labels()->orderBy('name')->get(),
+        ]);
     }
 
     /**

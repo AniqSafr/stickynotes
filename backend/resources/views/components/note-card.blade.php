@@ -12,10 +12,16 @@
     };
 @endphp
 
+{{-- Click behaviour is delegated in notes.js, not bound inline here:
+     single click opens the modal, double click opens the note in its own
+     window, and the two need a shared timer to tell each other apart.
+     select-none stops a double-click from highlighting the preview text. --}}
 <div
-    onclick="window.dispatchEvent(new CustomEvent('open-note-editor', { detail: { noteId: {{ $note->id }} } }))"
+    data-note-card
+    data-note-id="{{ $note->id }}"
+    title="Double-click to open in its own window"
     class="{{ $bgClass }} rounded-2xl shadow-sm hover:shadow-md transition-shadow
-           p-4 cursor-pointer relative group">
+           p-4 cursor-pointer select-none relative group">
 
     {{-- Pin indicator --}}
     @if ($note->is_pinned)
