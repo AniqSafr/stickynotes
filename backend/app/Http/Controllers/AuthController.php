@@ -70,25 +70,38 @@ class AuthController extends Controller
                 ->with('error', 'Login failed. Please try again.');
         }
 
-        // Find existing user or create a new one
-        // firstOrCreate: looks for a match, creates if not found
-        $user = User::firstOrCreate(
-            [
-                // These are the "find by" conditions
+        // GitHub's display name is optional and comes back null when unset;
+        // users.name is NOT NULL, so fall back to the username (login).
+        $name = $socialUser->getName() ?: $socialUser->getNickname() ?: 'User';
+        $email = $socialUser->getEmail(); // null when GitHub has no verified primary email
+
+        $user = User::where('provider', $provider)
+            ->where('provider_id', $socialUser->getId())
+            ->first();
+
+        if (! $user) {
+            // email is unique: if another provider already owns it, say so
+            // instead of crashing on the insert. Not auto-linking on purpose —
+            // that would let one provider account take over another.
+            $existing = $email ? User::where('email', $email)->first() : null;
+
+            if ($existing) {
+                return redirect()->route('login')->with('error',
+                    'This email is already registered with '.ucfirst($existing->provider).'. Please sign in with '.ucfirst($existing->provider).'.');
+            }
+
+            $user = User::create([
                 'provider' => $provider,
                 'provider_id' => $socialUser->getId(),
-            ],
-            [
-                // These are filled in only when creating a new record
-                'name' => $socialUser->getName(),
-                'email' => $socialUser->getEmail(),
+                'name' => $name,
+                'email' => $email,
                 'avatar' => $socialUser->getAvatar(),
-            ]
-        );
+            ]);
+        }
 
         // Update name and avatar in case they changed on provider side
         $user->update([
-            'name' => $socialUser->getName(),
+            'name' => $name,
             'avatar' => $socialUser->getAvatar(),
         ]);
 
