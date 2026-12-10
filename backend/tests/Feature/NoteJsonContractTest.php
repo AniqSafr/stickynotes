@@ -77,6 +77,47 @@ class NoteJsonContractTest extends TestCase
             ]);
     }
 
+    /**
+     * Tiptap JSON must be stored byte-for-byte. TrimStrings used to turn a
+     * whitespace-only text node (the space between two differently-marked words)
+     * into "" and then null; Tiptap rejects the whole doc on load and opens the
+     * note EMPTY, and the next autosave wipes the real body.
+     */
+    public function test_note_content_whitespace_is_stored_untouched(): void
+    {
+        $user = User::factory()->create();
+        $note = Note::factory()->for($user)->create();
+
+        $content = ['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'bold', 'marks' => [['type' => 'bold']]],
+                ['type' => 'text', 'text' => ' '],
+                ['type' => 'text', 'text' => 'italic ', 'marks' => [['type' => 'italic']]],
+            ],
+        ]]];
+
+        $this->actingAs($user)
+            ->patchJson("/notes/{$note->id}", ['title' => 'x', 'color' => 'yellow', 'content' => $content])
+            ->assertOk();
+
+        $this->assertSame($content, $note->fresh()->content);
+    }
+
+    public function test_repair_migration_restores_nulled_text_nodes(): void
+    {
+        $note = Note::factory()->for(User::factory())->create(['content' => ['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [['type' => 'text', 'text' => 'a'], ['type' => 'text', 'text' => null], ['type' => 'text', 'text' => 'b']],
+        ]]]]);
+        $stamp = $note->fresh()->updated_at;
+
+        (require database_path('migrations/2026_12_10_000001_repair_nulled_text_nodes_in_notes.php'))->up();
+
+        $this->assertSame(' ', $note->fresh()->content['content'][0]['content'][1]['text']);
+        $this->assertEquals($stamp, $note->fresh()->updated_at);
+    }
+
     public function test_a_foreign_note_cannot_be_updated(): void
     {
         $owner = User::factory()->create();

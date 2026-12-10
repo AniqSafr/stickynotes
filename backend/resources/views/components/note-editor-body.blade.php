@@ -143,7 +143,7 @@
              no wording logic lives in Blade. --}}
         <div class="flex items-center gap-2">
             <span class="text-xs text-gray-500 tabular-nums" x-text="statusMessage"
-                  :class="saveStatus === 'error' || saveStatus === 'expired' ? 'text-red-600' : 'text-gray-500'"></span>
+                  :class="['error', 'expired', 'unreadable'].includes(saveStatus) ?'text-red-600' : 'text-gray-500'"></span>
 
             <template x-if="saveStatus === 'error'">
                 <button type="button" @click="flushSave()"

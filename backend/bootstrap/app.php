@@ -25,6 +25,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // can reach it, so X-Forwarded-* cannot be spoofed from outside. Narrow
         // this to the docker subnet if a port is ever published.
         $middleware->trustProxies(at: '*');
+
+        // Tiptap JSON must reach the DB untouched. Trimming turned a space-only
+        // text node into "" and then null, and Tiptap discards a doc holding
+        // one: the note opened EMPTY and the next autosave wiped its body.
+        // ConvertEmptyStringsToNull needs no exception: Tiptap never emits "".
+        $middleware->trimStrings(except: ['content.*']);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // When unauthenticated user hits a protected route,

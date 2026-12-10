@@ -14,6 +14,7 @@ const STATUS_TEXT = {
     saved: 'Saved',
     error: "Couldn't save",
     expired: 'Session expired',
+    unreadable: "Couldn't load note — not saving",
 };
 
 const NOTE_COLORS = {
@@ -242,7 +243,16 @@ window.noteEditor = function ({ mode = 'modal' } = {}) {
          * merely opened would jump to the top. `armed` alone is not enough.
          */
         mountEditor(content) {
-            initTiptapEditor(content, { onUpdate: () => this.scheduleSave() });
+            const editor = initTiptapEditor(content, { onUpdate: () => this.scheduleSave() });
+
+            // Tiptap silently swaps JSON it cannot parse for an empty doc. Never
+            // arm then: the first autosave would overwrite the real body with nothing.
+            if (editor.isEmpty && /"type":"text"/.test(JSON.stringify(content ?? ''))) {
+                editor.setEditable(false);
+                this.setStatus('unreadable');
+
+                return;
+            }
 
             this.lastSaved = this.snapshot();
             this.armed = true;
